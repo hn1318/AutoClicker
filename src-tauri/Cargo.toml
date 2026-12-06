@@ -1,6 +1,6 @@
 [package]
 name = "autoclicker"
-version = "1.0.2"
+version = "1.0.3"
 description = "AutoClicker - a focused Windows auto clicker"
 authors = ["jlhan"]
 edition = "2024"
