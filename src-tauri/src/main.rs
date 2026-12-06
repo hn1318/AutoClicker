@@ -12,5 +12,12 @@ fn main() {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
 
+    // `relaunch_elevated` starts a new copy and exits immediately. The new copy
+    // waits here so the old process releases the single-instance lock first;
+    // without it the new copy forwards its argv and quits, killing the relaunch.
+    if std::env::args().any(|arg| arg == "--relaunched") {
+        std::thread::sleep(std::time::Duration::from_millis(1_200));
+    }
+
     autoclicker_lib::run()
 }

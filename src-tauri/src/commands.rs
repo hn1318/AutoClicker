@@ -401,6 +401,73 @@ pub fn get_app_info(app: AppHandle) -> AppInfo {
     }
 }
 
+/// Whether the current process holds an elevated token.
+///
+/// Windows UIPI drops `SendInput` aimed at a higher-integrity foreground window,
+/// which is exactly the situation with most anti-cheat protected games.
+#[tauri::command]
+pub fn is_elevated() -> bool {
+    unsafe {
+        use windows::Win32::Foundation::{CloseHandle, HANDLE};
+        use windows::Win32::Security::{
+            GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation,
+        };
+        use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+
+        let mut token = HANDLE::default();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).is_err() {
+            return false;
+        }
+        let mut elevation = TOKEN_ELEVATION::default();
+        let mut size = 0u32;
+        let ok = GetTokenInformation(
+            token,
+            TokenElevation,
+            Some(&mut elevation as *mut _ as *mut core::ffi::c_void),
+            std::mem::size_of::<TOKEN_ELEVATION>() as u32,
+            &mut size,
+        )
+        .is_ok();
+        let _ = CloseHandle(token);
+        ok && elevation.TokenIsElevated != 0
+    }
+}
+
+/// Re-launch this executable elevated, then quit so the new copy takes over.
+///
+/// The new process carries `--relaunched`, which makes it wait briefly before
+/// taking the single-instance lock (see `main.rs`); otherwise it would see the
+/// old process, forward its argv and exit, leaving nothing running.
+#[tauri::command]
+pub fn relaunch_elevated(app: AppHandle) -> Result<(), AppError> {
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows::core::{HSTRING, PCWSTR};
+
+    let exe = std::env::current_exe().map_err(|error| AppError::Internal(error.to_string()))?;
+    let operation = HSTRING::from("runas");
+    let file = HSTRING::from(exe.as_os_str());
+    let params = HSTRING::from("--relaunched");
+
+    let result = unsafe {
+        ShellExecuteW(
+            None,
+            PCWSTR(operation.as_ptr()),
+            PCWSTR(file.as_ptr()),
+            PCWSTR(params.as_ptr()),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    // ShellExecute returns a value > 32 on success, or the UAC prompt was
+    // dismissed. Keeping the current process alive on failure is the point.
+    if result.0 as isize <= 32 {
+        return Err(AppError::ElevationDenied);
+    }
+    app.exit(0);
+    Ok(())
+}
+
 #[tauri::command]
 pub fn open_data_dir(app: AppHandle) -> Result<(), AppError> {
     let dir = crate::storage::current_dir(&app);

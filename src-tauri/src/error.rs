@@ -21,6 +21,8 @@ pub enum AppError {
     HotkeyDuplicate(String),
     #[error("input blocked")]
     InputBlocked,
+    #[error("elevation denied")]
+    ElevationDenied,
     #[error("settings file is not valid JSON settings")]
     SettingsFileInvalid,
     #[error("update failed: {0}")]
@@ -45,6 +47,7 @@ impl AppError {
             Self::HotkeyInvalid(_) => "hotkeyInvalid",
             Self::HotkeyDuplicate(_) => "hotkeyDuplicate",
             Self::InputBlocked => "inputBlocked",
+            Self::ElevationDenied => "elevationDenied",
             Self::SettingsFileInvalid => "settingsFileInvalid",
             Self::UpdateFailed(_) => "updateFailed",
             Self::UpdateNotFound => "updateNotFound",

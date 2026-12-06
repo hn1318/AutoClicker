@@ -410,13 +410,14 @@ const captureLabel = computed(() =>
           <div class="row">
             <div class="row__main">
               <span class="row__label">{{ t("clicker.hold") }}</span>
+              <span class="row__desc">{{ t("clicker.holdHint") }}</span>
             </div>
             <div class="row__control">
               <NumberInput
                 v-model="holdMs"
                 :min="1"
                 :max="10000"
-                :disabled="locked || settings.clickType !== 'hold'"
+                :disabled="locked"
                 :unit="t('clicker.intervalUnit')"
                 :aria-label="t('clicker.hold')"
               />

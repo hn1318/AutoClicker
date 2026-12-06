@@ -161,6 +161,26 @@ pub fn sleep_cancellable(cancel: &AtomicBool, ms: u64) -> bool {
     }
 }
 
+/// Press and release a button, keeping it down for `hold_ms`.
+///
+/// The hold is what makes a click visible to games: they poll
+/// `GetAsyncKeyState` once per frame (or read Raw Input), so a down/up pair
+/// batched into a single `SendInput` call has a 0 ms press and is never observed
+/// — the desktop sees the two window messages, the game sees nothing.
+fn press_with_hold(
+    down: MOUSE_EVENT_FLAGS,
+    up: MOUSE_EVENT_FLAGS,
+    data: u32,
+    hold_ms: u64,
+    cancel: &AtomicBool,
+) -> Result<bool, AppError> {
+    send(&[mouse_input(down, data)])?;
+    let cancelled = hold_ms > 0 && sleep_cancellable(cancel, hold_ms);
+    // Always release, even when cancelled, so the button never sticks.
+    send(&[mouse_input(up, data)])?;
+    Ok(!cancelled)
+}
+
 /// Perform one click action at `target` (physical px) or at the current cursor.
 /// Returns `Ok(false)` when the action was interrupted by a stop request.
 pub fn click(
@@ -180,18 +200,15 @@ pub fn click(
     let (down, up, data) = button_flags(button);
 
     match click_type {
-        // Batched press + release: no artificial gap, keeps 1 ms intervals viable.
-        ClickType::Single => {
-            send(&[mouse_input(down, data), mouse_input(up, data)])?;
-            Ok(true)
-        }
+        ClickType::Single => press_with_hold(down, up, data, hold_ms, cancel),
         ClickType::Double => {
-            send(&[mouse_input(down, data), mouse_input(up, data)])?;
+            if !press_with_hold(down, up, data, hold_ms, cancel)? {
+                return Ok(false);
+            }
             if sleep_cancellable(cancel, DOUBLE_CLICK_GAP_MS) {
                 return Ok(false);
             }
-            send(&[mouse_input(down, data), mouse_input(up, data)])?;
-            Ok(true)
+            press_with_hold(down, up, data, hold_ms, cancel)
         }
         ClickType::Hold => {
             send(&[mouse_input(down, data)])?;
@@ -203,16 +220,14 @@ pub fn click(
     }
 }
 
-/// Press a virtual key. Returns `Ok(false)` when interrupted by a stop request.
+/// Press a virtual key for `hold_ms`. Returns `Ok(false)` when interrupted by a
+/// stop request — games that poll key state need a non-zero hold, exactly like
+/// mouse clicks.
 pub fn press_key(vk: u16, hold_ms: u64, cancel: &AtomicBool) -> Result<bool, AppError> {
-    send(&[
-        key_input(vk, KEYBD_EVENT_FLAGS(0)),
-        key_input(vk, KEYEVENTF_KEYUP),
-    ])?;
-    if hold_ms > 0 && cancel.load(Ordering::Relaxed) {
-        return Ok(false);
-    }
-    Ok(true)
+    send(&[key_input(vk, KEYBD_EVENT_FLAGS(0))])?;
+    let cancelled = hold_ms > 0 && sleep_cancellable(cancel, hold_ms);
+    send(&[key_input(vk, KEYEVENTF_KEYUP)])?;
+    Ok(!cancelled)
 }
 
 pub fn cursor_position() -> (i32, i32) {

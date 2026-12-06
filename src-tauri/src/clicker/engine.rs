@@ -13,7 +13,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use super::{SessionConfig, inject, wait_until};
 use crate::error::AppError;
-use crate::state::{AppState, RuntimeStats};
+use crate::state::{AppState, ClickType, RuntimeStats};
 
 pub const TICK_INTERVAL_MS: u64 = 100;
 
@@ -236,6 +236,16 @@ fn run_single(
     let mut filter_ok = true;
     let mut last_filter_check = started;
 
+    // A click now keeps the button down for `hold_ms` so frame-polling games
+    // observe it. Never let that push past the next interval, or a 40 ms hold
+    // would cap a 10 ms configuration at 25 CPS. "Hold" is exempt: there the
+    // press length *is* the requested duration.
+    let press_ms = if matches!(config.click_type, ClickType::Hold) && config.keyboard_vk.is_none() {
+        config.hold_ms
+    } else {
+        config.hold_ms.min(config.interval_ms.max(1))
+    };
+
     loop {
         if cancel.load(Ordering::Relaxed) {
             return Ok(LoopOutcome {
@@ -315,12 +325,12 @@ fn run_single(
         }
 
         let action = if let Some(vk) = config.keyboard_vk {
-            inject::press_key(vk, config.hold_ms, cancel)?
+            inject::press_key(vk, press_ms, cancel)?
         } else {
             inject::click(
                 config.button,
                 config.click_type,
-                config.hold_ms,
+                press_ms,
                 target,
                 cancel,
             )?
@@ -405,6 +415,8 @@ fn run_sequence(
             }
 
             let target = Some(point);
+            // Sequence steps are strictly sequential (press, release, then
+            // wait `delay_ms`), so the hold needs no clamping here.
             let action = inject::click(step.button, step.click_type, step.hold_ms, target, cancel)?;
             if !action {
                 return Ok(LoopOutcome {

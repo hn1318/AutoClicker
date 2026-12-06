@@ -53,6 +53,8 @@ pub fn run() {
             commands::get_scale_at,
             commands::get_foreground_info,
             commands::get_app_info,
+            commands::is_elevated,
+            commands::relaunch_elevated,
             commands::open_data_dir,
             commands::get_data_dir,
             commands::pick_data_dir,

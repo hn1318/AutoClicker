@@ -48,6 +48,7 @@ const closeOptions = computed<SegmentedOption[]>(() => [
 
 const dataDir = ref("");
 const switchingDir = ref(false);
+const elevated = ref(false);
 
 onMounted(async () => {
   if (!isTauri()) return;
@@ -57,7 +58,25 @@ onMounted(async () => {
     console.warn("[autoclicker] app info unavailable", error);
   }
   await refreshDataDir();
+  await refreshElevation();
 });
+
+async function refreshElevation(): Promise<void> {
+  try {
+    elevated.value = await invoke<boolean>("is_elevated");
+  } catch {
+    elevated.value = false;
+  }
+}
+
+/** Restart with the admin token; the Rust side relaunches and exits. */
+async function relaunchAsAdmin(): Promise<void> {
+  try {
+    await invoke("relaunch_elevated");
+  } catch (error) {
+    toast.error(errors.from(error));
+  }
+}
 
 function onCloseAction(value: string): void {
   if (value === "ask" || value === "tray" || value === "quit") {
@@ -272,6 +291,20 @@ const platform = computed(() => {
                   :aria-label="t('closeAction.label')"
                   @update:model-value="onCloseAction"
                 />
+              </div>
+            </div>
+          </Section>
+
+          <Section :title="t('settings.elevation')" :description="t('settings.elevationHint')">
+            <div class="row">
+              <div class="row__main">
+                <span class="row__label">{{ t("settings.elevationStatus") }}</span>
+                <span class="row__desc">{{ elevated ? t("settings.elevationActive") : t("settings.elevationInactive") }}</span>
+              </div>
+              <div class="row__control">
+                <Button size="sm" :disabled="elevated" @click="relaunchAsAdmin">
+                  {{ t("settings.elevationRelaunch") }}
+                </Button>
               </div>
             </div>
           </Section>
